@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>冬日邮局 · 圣诞小镇单品控制台</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:#23262b;color:#e8e6e1}
+#app{display:flex;height:100%}
+#side{width:230px;flex:0 0 230px;background:#1b1e23;border-right:1px solid #33373f;display:flex;flex-direction:column;z-index:5}
+#side h1{font-size:16px;padding:16px 16px 4px;letter-spacing:.08em}
+#side .sub{font-size:12px;color:#9aa0aa;padding:0 16px 12px;line-height:1.6}
+#search{margin:0 12px 10px;padding:9px 12px;border-radius:8px;border:1px solid #3a3f47;background:#262a30;color:#e8e6e1;font-size:14px;outline:none}
+#search:focus{border-color:#c0392b}
+#list{flex:1;overflow-y:auto;padding:0 8px 12px}
+.cat{font-size:11px;letter-spacing:.25em;color:#8a9099;padding:12px 8px 5px}
+.item{display:block;width:100%;text-align:left;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:#d8d5ce;font-size:14px;cursor:pointer}
+.item:hover{background:#2a2e35}
+.item.on{background:#a32438;color:#ffe9c9}
+#side .foot{font-size:11px;color:#6f7680;padding:10px 16px 14px;line-height:1.7;border-top:1px solid #2a2e35}
+#main{flex:1;position:relative;min-width:0}
+#gl{position:absolute;inset:0;touch-action:none;cursor:grab}
+#gl:active{cursor:grabbing}
+#gl canvas{display:block}
+#bar{position:absolute;top:12px;left:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;z-index:4;pointer-events:none}
+#bar .grp{display:flex;gap:6px;pointer-events:auto}
+#bar button{padding:8px 13px;border-radius:999px;border:1px solid rgba(30,24,18,.18);background:rgba(255,252,246,.86);color:#3a2c1c;font-size:13px;cursor:pointer;backdrop-filter:blur(4px)}
+#bar button.on{background:#a32438;color:#ffe9c9;border-color:#f6dfae}
+#info{position:absolute;left:12px;bottom:12px;z-index:4;background:rgba(255,252,246,.9);color:#33261a;border:1px solid rgba(120,90,50,.22);border-radius:12px;padding:12px 16px;font-size:13px;line-height:1.75;backdrop-filter:blur(4px);max-width:calc(100% - 24px)}
+#info b{font-size:16px;letter-spacing:.06em}
+#info .dim{color:#8a7a62}
+#hint{position:absolute;right:12px;bottom:12px;z-index:4;font-size:12px;color:#5a4c3a;background:rgba(255,252,246,.82);padding:6px 12px;border-radius:999px;pointer-events:none}
+body.dark #bar button{background:rgba(20,22,26,.72);color:#e8e6e1;border-color:rgba(255,255,255,.25)}
+body.dark #info{background:rgba(20,22,26,.8);color:#e8e6e1;border-color:rgba(255,255,255,.16)}
+body.dark #info .dim{color:#9aa0aa}
+body.dark #hint{background:rgba(20,22,26,.6);color:#c9cdd4}
+@media(max-width:700px){
+ #side{width:150px;flex-basis:150px}
+ #side h1{font-size:14px;padding:12px 12px 2px}
+ #side .sub,#side .foot{display:none}
+ #hint{display:none}
+ #bar{gap:5px}
+ #bar button{padding:7px 10px;font-size:12px}
+}
+</style></head><body>
+<div id="app">
+ <aside id="side">
+  <h1>圣诞小镇单品台</h1>
+  <div class="sub">冬日邮局 · 迷你圣诞小镇<br>按展示板参考图逐个设计的单件模型。</div>
+  <input id="search" type="search" placeholder="搜索单品…">
+  <div id="list"></div>
+  <div class="foot">左键拖拽旋转 · 滚轮缩放<br>后续单品完成后会加进这个列表</div>
+ </aside>
+ <main id="main">
+  <div id="gl"></div>
+  <div id="bar">
+   <div class="grp" id="bgGrp">
+    <button data-bg="light" class="on">浅色背景</button>
+    <button data-bg="dark">深色背景</button>
+    <button data-bg="grid">网格地面</button>
+   </div>
+   <div class="grp">
+    <button id="spinBtn">自动旋转</button>
+    <button id="wireBtn">线框</button>
+    <button id="resetBtn">重置视角</button><button data-view="front">正面</button><button data-view="side">侧面</button><button data-view="oblique">斜视</button>
+   </div>
+  </div>
+  <div id="info"></div>
+  <div id="hint">拖拽旋转 · 滚轮 / 双指缩放</div>
+ </main>
+</div>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { Xmas } from './xmas-town.mjs?v=15';
+import { RenderEnv } from './render-env.mjs?v=2';
+
+var renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.04;
+var glEl=document.getElementById("gl");glEl.appendChild(renderer.domElement);
+
+var scene=new THREE.Scene();
+scene.environmentIntensity=.42;
+var camera=new THREE.PerspectiveCamera(40,1,.1,300);
+
+/* 微缩暖光棚: 暖主光 + 冷轮廓 + 暖补光。和参考板(暖阳+雪面+暖窗)一致 */
+scene.add(new THREE.HemisphereLight(0xfff4e8,0x86745f,.42));
+var key=new THREE.DirectionalLight(0xfff3e4,1.72);key.position.set(6,11,7);key.castShadow=true;
+key.shadow.mapSize.set(2048,2048);key.shadow.bias=-.0004;key.shadow.normalBias=.025;key.shadow.radius=4;scene.add(key);scene.add(key.target);
+var rim=new THREE.DirectionalLight(0xa8c2ff,.72);rim.position.set(-6,7,-8);scene.add(rim);
+var fill=new THREE.PointLight(0xffd9b0,13,42);fill.position.set(-6,4,6);scene.add(fill);
+var warm=new THREE.PointLight(0xffb35e,.9,14);warm.position.set(0,3,2);scene.add(warm);
+
+/* 辉光阈值调高,避免雪面整片泛光;窗/灯/星星的自发光仍会亮起 */
+var RE=RenderEnv.setup(renderer,scene,camera,{bloomThreshold:.975,bloomStrength:.24,bloomRadius:.55});window.RE=RE;
+
+var holder=new THREE.Group();scene.add(holder);
+var grid=new THREE.GridHelper(30,30,0x9a8f80,0xcfc6b8);grid.visible=false;scene.add(grid);
+var ground=new THREE.Mesh(new THREE.PlaneGeometry(120,120),new THREE.ShadowMaterial({opacity:.24}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+
+var BGS={light:0xf1ece3,dark:0x15181d,grid:0x1c2026};
+function setBg(name){
+ scene.background=new THREE.Color(BGS[name]);
+ grid.visible=(name==="grid");
+ document.body.classList.toggle("dark",name!=="light");
+ document.querySelectorAll("#bgGrp button").forEach(function(b){b.classList.toggle("on",b.dataset.bg===name)});
+}
+document.querySelectorAll("#bgGrp button").forEach(function(b){b.addEventListener("click",function(){setBg(b.dataset.bg)})});
+setBg("light");
+
+/* camera orbit (与春节单品台一致) */
+var az=.6,pol=1.12,radius=14,azT=az,polT=pol,radiusT=radius,center=new THREE.Vector3(0,1.4,0);
+var dragging=false,lastX=0,lastY=0,velAz=0,velPol=0,pointers={},pinchD=0,spinning=false,wire=false;
+function clampCam(){polT=Math.max(.12,Math.min(1.52,polT));radiusT=Math.max(2.2,Math.min(80,radiusT))}
+glEl.addEventListener("pointerdown",function(e){
+ pointers[e.pointerId]={x:e.clientX,y:e.clientY};
+ if(Object.keys(pointers).length===2){var p=Object.values(pointers);pinchD=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)}
+ dragging=true;lastX=e.clientX;lastY=e.clientY;velAz=0;velPol=0;
+ try{glEl.setPointerCapture(e.pointerId)}catch(err){}
+});
+glEl.addEventListener("pointermove",function(e){
+ if(!pointers[e.pointerId])return;
+ pointers[e.pointerId]={x:e.clientX,y:e.clientY};
+ var keys=Object.keys(pointers);
+ if(keys.length===2){var p=Object.values(pointers),d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
+  if(pinchD>0&&d>0)radiusT*=pinchD/d;pinchD=d;clampCam();return}
+ if(!dragging)return;
+ var dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;
+ azT-=dx*.0055;polT-=dy*.0038;velAz=-dx*.0055;velPol=-dy*.0038;clampCam();
+});
+function endPointer(e){delete pointers[e.pointerId];if(!Object.keys(pointers).length){dragging=false;pinchD=0}}
+glEl.addEventListener("pointerup",endPointer);glEl.addEventListener("pointercancel",endPointer);
+glEl.addEventListener("wheel",function(e){e.preventDefault();radiusT*=Math.exp(e.deltaY*.0011);clampCam()},{passive:false});
+
+var spinBtn=document.getElementById("spinBtn"),wireBtn=document.getElementById("wireBtn");
+spinBtn.addEventListener("click",function(){spinning=!spinning;spinBtn.classList.toggle("on",spinning)});
+wireBtn.addEventListener("click",function(){
+ wire=!wire;wireBtn.classList.toggle("on",wire);
+ holder.traverse(function(o){if(o.material&&"wireframe" in o.material)o.material.wireframe=wire});
+});
+var homeView={az:.6,pol:1.12,radius:14};
+document.querySelectorAll("[data-view]").forEach(function(b){b.addEventListener("click",function(){
+ var v=b.getAttribute("data-view");
+ if(v==="front"){azT=0;polT=1.3;}else if(v==="side"){azT=Math.PI/2;polT=1.3;}else{azT=.6;polT=1.12;}
+})});
+document.getElementById("resetBtn").addEventListener("click",function(){
+ azT=homeView.az;polT=homeView.pol;radiusT=homeView.radius;velAz=velPol=0;
+});
+
+function frameObject(obj){
+ var bb=new THREE.Box3().setFromObject(obj);
+ var size=new THREE.Vector3(),ctr=new THREE.Vector3();
+ bb.getSize(size);bb.getCenter(ctr);
+ obj.position.sub(ctr);           /* center at origin */
+ obj.position.y+=size.y/2;        /* sit on ground plane y=0 */
+ center.set(0,size.y/2,0);
+ var fit=Math.max(size.x,size.y,size.z);
+ /* 灯光随物件尺度缩放 */
+ var k=Math.max(.6,fit/3.4);
+ key.position.set(6*k,11*k,7*k);key.target.position.set(0,size.y*.5,0);key.target.updateMatrixWorld();
+ key.shadow.camera.left=-fit*.9;key.shadow.camera.right=fit*.9;key.shadow.camera.top=fit*.9;key.shadow.camera.bottom=-fit*.9;
+ key.shadow.camera.near=.5;key.shadow.camera.far=fit*7+12;key.shadow.camera.updateProjectionMatrix();
+ rim.position.set(-6*k,7*k,-8*k);
+ fill.position.set(-6*k,4*k,6*k);fill.intensity=13*k;
+ warm.position.set(0,size.y*1.15,fit*.42);
+ radiusT=homeView.radius=Math.max(4.6,fit*1.9);
+ azT=homeView.az=.6;polT=homeView.pol=1.12;
+ grid.position.y=.005;ground.position.y=0;
+ return size;
+}
+function countParts(obj){var n=0;obj.traverse(function(o){if(o.isMesh)n++});return n}
+function countTris(obj){var t=0;obj.traverse(function(o){if(o.isMesh&&o.geometry){var g=o.geometry;t+=(g.index?g.index.count:g.attributes.position.count)/3}});return Math.round(t)}
+function showInfo(item,size,parts,tris){
+ document.getElementById("info").innerHTML="<b>"+item.name+"</b> <span class='dim'>"+item.cat+"</span><br>"+
+  "尺寸 约 "+size.x.toFixed(2)+" × "+size.y.toFixed(2)+" × "+size.z.toFixed(2)+"（宽×高×深）<br>"+
+  "部件 "+parts+" 个网格 · 三角面 "+tris;
+}
+function clearHolder(){
+ while(holder.children.length)holder.remove(holder.children[0]);
+ holder.position.set(0,0,0);
+}
+function showItem(item){
+ clearHolder();
+ var obj=item.build();obj.name=item.id;holder.add(obj);
+ if(wire)obj.traverse(function(o){if(o.material&&"wireframe" in o.material)o.material.wireframe=true});
+ var size=frameObject(obj);
+ showInfo(item,size,countParts(obj),countTris(obj));
+ document.querySelectorAll(".item").forEach(function(b){b.classList.toggle("on",b.dataset.id===item.id)});
+ try{history.replaceState(null,"","#"+item.id)}catch(e){}
+}
+
+/* list + search */
+var listEl=document.getElementById("list");
+function renderList(q){
+ listEl.innerHTML="";
+ var cats=[];
+ Xmas.items.forEach(function(it){if(cats.indexOf(it.cat)<0)cats.push(it.cat)});
+ cats.forEach(function(cat){
+  var items=Xmas.items.filter(function(it){return it.cat===cat&&(!q||it.name.indexOf(q)>=0)});
+  if(!items.length)return;
+  var h=document.createElement("div");h.className="cat";h.textContent=cat;listEl.appendChild(h);
+  items.forEach(function(it){
+   var b=document.createElement("button");b.className="item";b.dataset.id=it.id;b.textContent=it.name;
+   b.addEventListener("click",function(){showItem(it)});
+   listEl.appendChild(b);
+  });
+ });
+ if(!listEl.children.length)listEl.innerHTML="<div class='cat'>没有匹配的单品</div>";
+}
+renderList("");
+document.getElementById("search").addEventListener("input",function(e){renderList(e.target.value.trim())});
+
+function resize(){
+ var w=glEl.clientWidth,h=glEl.clientHeight;
+ renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();if(window.RE)RE.resize(w,h);
+}
+addEventListener("resize",resize);resize();
+
+var startId="";
+try{startId=decodeURIComponent((location.hash||"").replace(/^#/,""))}catch(e){}
+var first=Xmas.items.filter(function(it){return it.id===startId})[0]||Xmas.items[0];
+showItem(first);
+window.__xmas={showItem:showItem,items:Xmas.items,holder:holder,scene:scene,camera:camera};
+
+function animate(){
+ requestAnimationFrame(animate);
+ if(!dragging){azT+=velAz;polT+=velPol;velAz*=.94;velPol*=.94;clampCam()}
+ if(spinning&&!dragging)azT+=.006;
+ az+=(azT-az)*.09;pol+=(polT-pol)*.09;radius+=(radiusT-radius)*.09;
+ camera.position.set(
+  center.x+Math.sin(az)*Math.sin(pol)*radius,
+  center.y+Math.cos(pol)*radius,
+  center.z+Math.cos(az)*Math.sin(pol)*radius);
+ camera.lookAt(center);
+ RE.render();
+}
+animate();
+</script>
+</body></html>

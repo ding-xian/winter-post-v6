@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>冬日邮局 · 圣诞小镇整镇预览</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:#1b1e23;color:#e8e6e1}
+#gl{position:absolute;inset:0;touch-action:none;cursor:grab}
+#gl:active{cursor:grabbing}
+#gl canvas{display:block}
+#bar{position:absolute;top:12px;left:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;z-index:4;pointer-events:none}
+#bar .grp{display:flex;gap:6px;pointer-events:auto;flex-wrap:wrap}
+#bar button{padding:8px 13px;border-radius:999px;border:1px solid rgba(30,24,18,.18);background:rgba(255,252,246,.86);color:#3a2c1c;font-size:13px;cursor:pointer;backdrop-filter:blur(4px)}
+#bar button.on{background:#a32438;color:#ffe9c9;border-color:#f6dfae}
+#hint{position:absolute;left:12px;bottom:12px;z-index:4;font-size:12px;color:#5a4c3a;background:rgba(255,252,246,.82);padding:7px 13px;border-radius:999px;pointer-events:none}
+#tag{position:absolute;right:12px;bottom:12px;z-index:4;font-size:12px;color:#5a4c3a;background:rgba(255,252,246,.82);padding:7px 13px;border-radius:999px;pointer-events:none}
+body.dark #bar button{background:rgba(20,22,26,.72);color:#e8e6e1;border-color:rgba(255,255,255,.25)}
+body.dark #bar button.on{background:#a32438;color:#ffe9c9;border-color:#f6dfae}
+body.dark #hint,body.dark #tag{background:rgba(20,22,26,.6);color:#c9cdd4}
+@media(max-width:640px){
+ #bar{gap:5px}
+ #bar button{padding:7px 10px;font-size:12px}
+ #tag{display:none}
+}
+</style></head><body>
+<div id="gl"></div>
+<div id="bar">
+ <div class="grp" id="viewGrp">
+  <button data-view="hero" class="on">主视角</button>
+  <button data-view="top">俯瞰</button>
+  <button data-view="front">正面</button>
+  <button data-view="left">左斜</button>
+  <button data-view="right">右斜</button>
+ </div>
+ <div class="grp">
+  <button id="spinBtn">自动旋转</button>
+  <button id="bgBtn">深色背景</button>
+ </div>
+</div>
+<div id="hint">拖拽旋转 · 滚轮 / 双指缩放</div>
+<div id="tag">圣诞小镇 v10 · 20 × 14</div>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { buildTown } from './xmas-town.mjs?v=15';
+import { RenderEnv } from './render-env.mjs?v=2';
+
+var renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.04;
+var glEl=document.getElementById('gl');glEl.appendChild(renderer.domElement);
+
+var scene=new THREE.Scene();
+scene.environmentIntensity=.42;
+var camera=new THREE.PerspectiveCamera(36,1,.1,400);
+
+/* 灯光: 整镇尺度(20 x 14) 暖主光 + 冷轮廓 + 暖补光 */
+scene.add(new THREE.HemisphereLight(0xfff4e8,0x86745f,.5));
+var key=new THREE.DirectionalLight(0xfff3e4,1.9);key.position.set(15,30,18);key.castShadow=true;
+key.shadow.mapSize.set(2048,2048);key.shadow.bias=-.0005;key.shadow.normalBias=.05;key.shadow.radius=4;
+key.shadow.camera.left=-15;key.shadow.camera.right=15;key.shadow.camera.top=15;key.shadow.camera.bottom=-15;
+key.shadow.camera.near=1;key.shadow.camera.far=90;scene.add(key);scene.add(key.target);key.target.position.set(0,0,0);
+var rim=new THREE.DirectionalLight(0xa8c2ff,.78);rim.position.set(-16,14,-18);scene.add(rim);
+var fill=new THREE.PointLight(0xffd9b0,40,80);fill.position.set(-14,9,14);scene.add(fill);
+var warm=new THREE.PointLight(0xffb35e,2.4,16);warm.position.set(0,4,3);scene.add(warm);
+
+var RE=RenderEnv.setup(renderer,scene,camera,{bloomThreshold:.975,bloomStrength:.24,bloomRadius:.55});window.RE=RE;
+
+var town=buildTown();scene.add(town);window.__town=town;
+
+/* 地面承影 + 背景 */
+var ground=new THREE.Mesh(new THREE.PlaneGeometry(90,90),new THREE.ShadowMaterial({opacity:.22}));
+ground.rotation.x=-Math.PI/2;ground.position.y=.02;ground.receiveShadow=true;scene.add(ground);
+var BG_L=0xf1ece3,BG_D=0x171a21;
+scene.background=new THREE.Color(BG_L);
+var dark=false;
+document.getElementById('bgBtn').addEventListener('click',function(){
+ dark=!dark;scene.background=new THREE.Color(dark?BG_D:BG_L);
+ document.body.classList.toggle('dark',dark);
+ this.textContent=dark?'浅色背景':'深色背景';
+});
+
+/* 视角 */
+var VIEWS={
+ hero:{az:.42,pol:1.12,r:33,ty:2.2},
+ top:{az:0,pol:.64,r:40,ty:1.4},
+ front:{az:0,pol:1.18,r:32,ty:2.2},
+ left:{az:-.55,pol:1.1,r:31,ty:2.2},
+ right:{az:.62,pol:1.1,r:31,ty:2.2}
+};
+var tx=0,tz=.3;
+var az=.42,pol=1.12,r=33,azT=az,polT=pol,rT=r,tyT=2.2,ty=2.2;
+var dragging=false,lastX=0,lastY=0,velAz=0,velPol=0,pointers={},pinchD=0,spin=false;
+function clamp(){polT=Math.max(.18,Math.min(1.48,polT));rT=Math.max(8,Math.min(70,rT));}
+document.querySelectorAll('[data-view]').forEach(function(b){b.addEventListener('click',function(){
+ var v=VIEWS[b.getAttribute('data-view')];
+ azT=v.az;polT=v.pol;rT=v.r;tyT=v.ty;velAz=velPol=0;
+ document.querySelectorAll('[data-view]').forEach(function(o){o.classList.toggle('on',o===b)});
+})});
+glEl.addEventListener('pointerdown',function(e){
+ pointers[e.pointerId]={x:e.clientX,y:e.clientY};
+ if(Object.keys(pointers).length===2){var p=Object.values(pointers);pinchD=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);}
+ dragging=true;lastX=e.clientX;lastY=e.clientY;velAz=0;velPol=0;
+ try{glEl.setPointerCapture(e.pointerId)}catch(err){}
+});
+glEl.addEventListener('pointermove',function(e){
+ if(!pointers[e.pointerId])return;
+ pointers[e.pointerId]={x:e.clientX,y:e.clientY};
+ var ks=Object.keys(pointers);
+ if(ks.length===2){var p=Object.values(pointers),d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
+  if(pinchD>0&&d>0)rT*=pinchD/d;pinchD=d;clamp();return;}
+ if(!dragging)return;
+ var dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;
+ azT-=dx*.0055;polT-=dy*.0038;velAz=-dx*.0055;velPol=-dy*.0038;clamp();
+});
+function endPointer(e){delete pointers[e.pointerId];if(!Object.keys(pointers).length){dragging=false;pinchD=0}}
+glEl.addEventListener('pointerup',endPointer);glEl.addEventListener('pointercancel',endPointer);
+glEl.addEventListener('wheel',function(e){e.preventDefault();rT*=Math.exp(e.deltaY*.0011);clamp();},{passive:false});
+var spinBtn=document.getElementById('spinBtn');
+spinBtn.addEventListener('click',function(){spin=!spin;spinBtn.classList.toggle('on',spin)});
+
+function resize(){
+ var w=innerWidth,h=innerHeight;
+ renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();if(window.RE)RE.resize(w,h);
+}
+addEventListener('resize',resize);resize();
+
+function animate(){
+ requestAnimationFrame(animate);
+ if(!dragging){azT+=velAz;polT+=velPol;velAz*=.94;velPol*=.94;clamp();}
+ if(spin&&!dragging)azT+=.0028;
+ az+=(azT-az)*.09;pol+=(polT-pol)*.09;r+=(rT-r)*.09;ty+=(tyT-ty)*.09;
+ camera.position.set(tx+Math.sin(az)*Math.sin(pol)*r,ty+Math.cos(pol)*r,tz+Math.cos(az)*Math.sin(pol)*r);
+ camera.lookAt(tx,ty,tz);
+ RE.render();
+}
+animate();
+window.__townView={view:function(v){azT=v.az;polT=v.pol;rT=v.r;tyT=v.ty}};
+</script>
+</body></html>

@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>冬日邮局 · 圣诞小镇夜景</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:#070b16;color:#e8e6e1}
+#gl{position:absolute;inset:0;touch-action:none;cursor:grab}
+#gl:active{cursor:grabbing}
+#gl canvas{display:block}
+#vig{position:absolute;inset:0;pointer-events:none;z-index:3;background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 50%,rgba(2,5,14,.42) 84%,rgba(1,3,10,.66) 100%)}
+#bar{position:absolute;top:12px;left:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;z-index:4;pointer-events:none}
+#bar .grp{display:flex;gap:6px;pointer-events:auto;flex-wrap:wrap}
+#bar button{padding:8px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(14,20,36,.62);color:#e6e9f0;font-size:13px;cursor:pointer;backdrop-filter:blur(4px)}
+#bar button.on{background:#a32438;color:#ffe9c9;border-color:#f6dfae}
+#hint{position:absolute;left:12px;bottom:12px;z-index:4;font-size:12px;color:#b9c2d4;background:rgba(10,14,26,.55);padding:7px 13px;border-radius:999px;pointer-events:none}
+#tag{position:absolute;right:12px;bottom:12px;z-index:4;font-size:12px;color:#b9c2d4;background:rgba(10,14,26,.55);padding:7px 13px;border-radius:999px;pointer-events:none}
+@media(max-width:640px){
+ #bar{gap:5px}#bar button{padding:7px 10px;font-size:12px}#tag{display:none}
+}
+</style></head><body>
+<div id="gl"></div>
+<div id="vig"></div>
+<div id="bar">
+ <div class="grp" id="viewGrp">
+  <button data-view="hero" class="on">主视角</button>
+  <button data-view="top">俯瞰</button>
+  <button data-view="front">正面</button>
+  <button data-view="left">左斜</button>
+  <button data-view="right">右斜</button>
+  <button data-view="close">近景</button>
+ </div>
+ <div class="grp">
+  <button id="spinBtn">自动旋转</button>
+ </div>
+</div>
+<div id="hint">拖拽旋转 · 滚轮 / 双指缩放</div>
+<div id="tag">圣诞小镇 · 夜景 · 20 × 14</div>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { buildTown, railPath } from './xmas-town.mjs?v=15';
+import { RenderEnv } from './render-env.mjs?v=2';
+
+var renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.06;
+var glEl=document.getElementById('gl');glEl.appendChild(renderer.domElement);
+
+var scene=new THREE.Scene();
+scene.environmentIntensity=.20;
+scene.fog=new THREE.FogExp2(0x0a1226,.0085);
+var camera=new THREE.PerspectiveCamera(36,1,.1,400);
+
+/* ---------------- 夜空背景(等距柱状: 深蓝渐变 + 星星 + 月亮) ---------------- */
+function skyTexture(){
+ var c=document.createElement('canvas');c.width=1024;c.height=512;var x=c.getContext('2d');
+ var gr=x.createLinearGradient(0,0,0,512);
+ gr.addColorStop(0,'#03060f');gr.addColorStop(.28,'#081128');gr.addColorStop(.44,'#16264e');
+ gr.addColorStop(.5,'#2a3d6e');gr.addColorStop(.53,'#141c33');gr.addColorStop(1,'#04060c');
+ x.fillStyle=gr;x.fillRect(0,0,1024,512);
+ /* 星星(上半, 地平附近渐稀) */
+ var rs=(function(){var v=7321;return function(){v=(v*1664525+1013904223)>>>0;return v/4294967296;};})();
+ for(var i=0;i<230;i++){
+  var sy=rs()*245+4, sx=rs()*1024, br=.22+rs()*.5, sz=rs()<.08?2:1;
+  x.fillStyle='rgba('+(200+rs()*55|0)+','+(215+rs()*40|0)+',255,'+br.toFixed(2)+')';
+  x.fillRect(sx,sy,sz,sz);
+ }
+ /* 极光薄幕(非常淡的冷青色光带, 只在上半夜空) */
+ x.globalCompositeOperation='lighter';
+ var ag=x.createLinearGradient(0,30,0,210);
+ ag.addColorStop(0,'rgba(70,190,170,0)');ag.addColorStop(.45,'rgba(70,200,175,.06)');ag.addColorStop(1,'rgba(60,130,170,0)');
+ x.fillStyle=ag;
+ for(var au=0;au<3;au++){
+  var ay=58+au*30, ax0=60+au*250;
+  x.beginPath();x.moveTo(ax0,ay+64);
+  for(var ax=0;ax<=460;ax+=20)x.lineTo(ax0+ax, ay+Math.sin(ax*.016+au*2.1)*20+Math.sin(ax*.041+au)*8);
+  for(var ax2=460;ax2>=0;ax2-=20)x.lineTo(ax0+ax2, ay+74+Math.sin(ax2*.016+au*2.1)*20+Math.sin(ax2*.041+au)*8);
+  x.closePath();x.fill();
+ }
+ x.globalCompositeOperation='source-over';
+ /* 细噪点抖动(±3 级), 消除渐变在 8-bit 下的同心色带 */
+ var id=x.getImageData(0,0,1024,512), dd=id.data;
+ var nd=(function(){var v=9187;return function(){v=(v*1664525+1013904223)>>>0;return v/4294967296;};})();
+ for(var pi=0;pi<dd.length;pi+=4){
+  var nz=(nd()-.5)*6;
+  dd[pi]=Math.max(0,Math.min(255,dd[pi]+nz));
+  dd[pi+1]=Math.max(0,Math.min(255,dd[pi+1]+nz));
+  dd[pi+2]=Math.max(0,Math.min(255,dd[pi+2]+nz));
+ }
+ x.putImageData(id,0,0);
+ var t=new THREE.CanvasTexture(c);t.mapping=THREE.EquirectangularReflectionMapping;t.colorSpace=THREE.SRGBColorSpace;
+ return t;
+}
+scene.background=skyTexture();
+/* 小月亮 sprite(近地平线, 主视角出现在画面上空; 不要大也不要刺眼) */
+(function(){
+ var c=document.createElement('canvas');c.width=c.height=128;var x=c.getContext('2d');
+ var halo=x.createRadialGradient(64,64,3,64,64,62);
+ halo.addColorStop(0,'rgba(160,185,235,.34)');halo.addColorStop(.35,'rgba(115,142,210,.11)');halo.addColorStop(1,'rgba(70,95,170,0)');
+ x.fillStyle=halo;x.fillRect(0,0,128,128);
+ var disc=x.createRadialGradient(60,60,2,64,64,21);
+ disc.addColorStop(0,'#f2f7ff');disc.addColorStop(.62,'#cfdcf4');disc.addColorStop(1,'#a9bbe2');
+ x.fillStyle=disc;x.beginPath();x.arc(64,64,19,0,Math.PI*2);x.fill();
+ x.fillStyle='rgba(135,155,200,.5)';
+ [[-6,-4,5],[5,3,4],[2,-7,3],[-4,6,3.2]].forEach(function(d){x.beginPath();x.arc(64+d[0],64+d[1],d[2],0,Math.PI*2);x.fill();});
+ var mt=new THREE.CanvasTexture(c);mt.colorSpace=THREE.SRGBColorSpace;
+ var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:mt,transparent:true,depthWrite:false,fog:false,opacity:.9}));
+ sp.position.set(-11.5,4.2,-20.7);sp.scale.set(7.5,7.5,1);scene.add(sp);
+})();
+/* ---------------- 灯光: 冷月光 + 暖灯火 ---------------- */
+scene.add(new THREE.HemisphereLight(0x2b3f6b,0x10151f,.4));
+var moon=new THREE.DirectionalLight(0xbcd2ff,1.05);moon.position.set(13,25,11);moon.castShadow=true;
+moon.shadow.mapSize.set(2048,2048);moon.shadow.bias=-.0005;moon.shadow.normalBias=.05;moon.shadow.radius=4;
+moon.shadow.camera.left=-16;moon.shadow.camera.right=16;moon.shadow.camera.top=16;moon.shadow.camera.bottom=-16;
+moon.shadow.camera.near=1;moon.shadow.camera.far=90;scene.add(moon);scene.add(moon.target);moon.target.position.set(0,0,0);
+var rim=new THREE.DirectionalLight(0x4f74c4,.32);rim.position.set(-15,10,-16);scene.add(rim);
+/* 暖色灯火(照亮广场/树/建筑前雪地) */
+var warmSpots=[
+ [0,3.6,.5,0xffb064,7,11],         /* 广场 */
+ [3.15,2.8,-1.3,0xffb064,5,9],     /* 教堂前 */
+ [-4.9,2.4,1.4,0xffb468,4.5,8],    /* 木屋前 */
+ [-4.9,1.8,4.0,0xffb468,3,7],      /* 小屋前 */
+ [4.2,2.2,1.4,0xffc070,3.5,7]      /* 集市 */
+];
+warmSpots.forEach(function(q){var l=new THREE.PointLight(q[3],q[4],q[5],1.6);l.position.set(q[0],q[1],q[2]);scene.add(l);});
+
+var RE=RenderEnv.setup(renderer,scene,camera,{bloomThreshold:.84,bloomStrength:.46,bloomRadius:.62});window.RE=RE;
+
+var town=buildTown();scene.add(town);town.updateMatrixWorld(true);
+window.__town=town;
+
+/* ---------------- 地上接触阴影已内置; 额外加一块冷色承影地面 ---------------- */
+var ground=new THREE.Mesh(new THREE.PlaneGeometry(120,120),new THREE.ShadowMaterial({opacity:.25}));
+ground.rotation.x=-Math.PI/2;ground.position.y=.02;ground.receiveShadow=true;scene.add(ground);
+
+/* ---------------- 空中飘雪 ---------------- */
+var SNOW_N=1300;
+var snowTex=(function(){
+ var c=document.createElement('canvas');c.width=c.height=64;var x=c.getContext('2d');
+ var g=x.createRadialGradient(32,32,1,32,32,30);
+ g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.45,'rgba(240,246,255,.75)');g.addColorStop(1,'rgba(220,235,255,0)');
+ x.fillStyle=g;x.fillRect(0,0,64,64);
+ var t=new THREE.CanvasTexture(c);return t;
+})();
+var snowPos=new Float32Array(SNOW_N*3),snowMeta=[];
+for(var i=0;i<SNOW_N;i++){
+ snowPos[i*3]=(Math.random()*2-1)*11.5;
+ snowPos[i*3+1]=Math.random()*12;
+ snowPos[i*3+2]=(Math.random()*2-1)*8.5;
+ snowMeta.push({vy:.55+Math.random()*.9,ph:Math.random()*6.28,amp:.15+Math.random()*.35,sw:.4+Math.random()*.7});
+}
+var snowGeo=new THREE.BufferGeometry();snowGeo.setAttribute('position',new THREE.BufferAttribute(snowPos,3));
+var snowMat=new THREE.PointsMaterial({map:snowTex,color:0xd9e4ff,size:.13,sizeAttenuation:true,transparent:true,opacity:.85,depthWrite:false});
+var snowPts=new THREE.Points(snowGeo,snowMat);snowPts.frustumCulled=false;scene.add(snowPts);
+
+/* ---------------- 烟囱白烟(Points + 自定义 shader, 带渐隐) ---------------- */
+var smokeMat=(function(){
+ return new THREE.ShaderMaterial({
+  uniforms:{uColor:{value:new THREE.Color(0xb9c4d4)}},
+  vertexShader:[
+   'attribute float aSize; attribute float aAlpha; varying float vA;',
+   'void main(){ vA=aAlpha; vec4 mv=modelViewMatrix*vec4(position,1.0);',
+   '  gl_PointSize=aSize*(340.0/max(1.0,-mv.z)); gl_Position=projectionMatrix*mv; }'
+  ].join('\n'),
+  fragmentShader:[
+   'uniform vec3 uColor; varying float vA;',
+   'void main(){ float d=length(gl_PointCoord-0.5); float a=smoothstep(0.5,0.06,d)*vA;',
+   '  if(a<0.004) discard; gl_FragColor=vec4(uColor,a); }'
+  ].join('\n'),
+  transparent:true,depthWrite:false
+ });
+})();
+var SMK_N=30;
+var smokeEmitters=[];
+town.traverse(function(o){
+ if(o.name==='smokePoint'){
+  var wp=new THREE.Vector3();o.getWorldPosition(wp);
+  var pos=new Float32Array(SMK_N*3),sizeA=new Float32Array(SMK_N),alphaA=new Float32Array(SMK_N),meta=[];
+  for(var k=0;k<SMK_N;k++){
+   var life=2.4+Math.random()*1.8;
+   meta.push({age:Math.random()*life,life:life,ph:Math.random()*6.28,dx:(Math.random()-.5)*.25,dz:(Math.random()-.5)*.25,sp:.45+Math.random()*.25});
+   pos[k*3]=wp.x;pos[k*3+1]=wp.y;pos[k*3+2]=wp.z;
+   sizeA[k]=.2;alphaA[k]=0;
+  }
+  var geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  geo.setAttribute('aSize',new THREE.BufferAttribute(sizeA,1));
+  geo.setAttribute('aAlpha',new THREE.BufferAttribute(alphaA,1));
+  var pts=new THREE.Points(geo,smokeMat);pts.frustumCulled=false;scene.add(pts);
+  smokeEmitters.push({base:wp.clone(),geo:geo,meta:meta});
+ }
+});
+
+/* ---------------- 动画: 火车沿轨道 / 风车旋转 ---------------- */
+var path=railPath();var pathLen=path.getLength();
+var trainCars=town.userData.trainCars||[];
+var trainY=(town.userData.trainY!==undefined)?town.userData.trainY:1.125;
+/* 找一个起始 u, 使列车从原停位(右侧直道)出发 */
+var u0=0,bestD=1e9;
+for(var s=0;s<720;s++){
+ var uu=s/720,pt=path.getPointAt(uu),d=Math.hypot(pt.x-8.6,pt.z-.935);
+ if(d<bestD){bestD=d;u0=uu;}
+}
+var TRAIN_SPEED=1.65;
+var millHubs=[];town.traverse(function(o){if(o.name==='millHub')millHubs.push(o);});
+
+/* 逐节沿轨道摆放: 每节车厢按自己的 offset 取路径点与切线, 弯道自然铰接不再甩出轨道 */
+function updateTrain(t){
+ if(!trainCars.length)return;
+ var uBase=u0+t*TRAIN_SPEED/pathLen;
+ for(var ci=0;ci<trainCars.length;ci++){
+  var c=trainCars[ci],off=c.userData.off||0;
+  var u=(uBase+off/pathLen)%1;if(u<0)u+=1;
+  var p=path.getPointAt(u),tg=path.getTangentAt(u);
+  c.position.set(p.x,trainY,p.z);
+  c.rotation.y=Math.atan2(-tg.z,tg.x);
+ }
+}
+
+/* ---------------- 相机 ---------------- */
+var VIEWS={
+ hero:{az:.42,pol:1.12,r:33,ty:2.2},
+ top:{az:0,pol:.62,r:40,ty:1.2},
+ front:{az:0,pol:1.18,r:32,ty:2.2},
+ left:{az:-.55,pol:1.1,r:31,ty:2.2},
+ right:{az:.62,pol:1.1,r:31,ty:2.2},
+ close:{az:.30,pol:1.2,r:24,ty:2.6}
+};
+var tx=0,tz=.3;
+var az=.42,pol=1.12,r=33,azT=az,polT=pol,rT=r,tyT=2.2,ty=2.2;
+var dragging=false,lastX=0,lastY=0,velAz=0,velPol=0,pointers={},pinchD=0,spin=false;
+function clamp(){polT=Math.max(.18,Math.min(1.48,polT));rT=Math.max(8,Math.min(70,rT));}
+document.querySelectorAll('[data-view]').forEach(function(b){b.addEventListener('click',function(){
+ var v=VIEWS[b.getAttribute('data-view')];
+ azT=v.az;polT=v.pol;rT=v.r;tyT=v.ty;velAz=velPol=0;
+ document.querySelectorAll('[data-view]').forEach(function(o){o.classList.toggle('on',o===b)});
+})});
+glEl.addEventListener('pointerdown',function(e){
+ pointers[e.pointerId]={x:e.clientX,y:e.clientY};
+ if(Object.keys(pointers).length===2){var p=Object.values(pointers);pinchD=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);}
+ dragging=true;lastX=e.clientX;lastY=e.clientY;velAz=0;velPol=0;
+ try{glEl.setPointerCapture(e.pointerId)}catch(err){}
+});
+glEl.addEventListener('pointermove',function(e){
+ if(!pointers[e.pointerId])return;
+ pointers[e.pointerId]={x:e.clientX,y:e.clientY};
+ var ks=Object.keys(pointers);
+ if(ks.length===2){var p=Object.values(pointers),d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
+  if(pinchD>0&&d>0)rT*=pinchD/d;pinchD=d;clamp();return;}
+ if(!dragging)return;
+ var dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;
+ azT-=dx*.0055;polT-=dy*.0038;velAz=-dx*.0055;velPol=-dy*.0038;clamp();
+});
+function endPointer(e){delete pointers[e.pointerId];if(!Object.keys(pointers).length){dragging=false;pinchD=0}}
+glEl.addEventListener('pointerup',endPointer);glEl.addEventListener('pointercancel',endPointer);
+glEl.addEventListener('wheel',function(e){e.preventDefault();rT*=Math.exp(e.deltaY*.0011);clamp();},{passive:false});
+var spinBtn=document.getElementById('spinBtn');
+spinBtn.addEventListener('click',function(){spin=!spin;spinBtn.classList.toggle('on',spin)});
+
+function resize(){
+ var w=innerWidth,h=innerHeight;
+ renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();if(window.RE)RE.resize(w,h);
+}
+addEventListener('resize',resize);resize();
+
+/* 测试钩子: 固定时间点/视角 */
+var clock=new THREE.Clock();var simT=0;
+window.__night={setTime:function(t){simT=t;updateAnim(t);},view:function(v){azT=v.az;polT=v.pol;rT=v.r;tyT=v.ty;}};
+
+function updateAnim(t){
+ updateTrain(t);
+ for(var m=0;m<millHubs.length;m++)millHubs[m].rotation.z=-t*.85;
+ /* 飘雪 */
+ var arr=snowGeo.attributes.position.array;
+ for(var i=0;i<SNOW_N;i++){
+  var mt=snowMeta[i];
+  arr[i*3]+=Math.sin(t*mt.sw+mt.ph)*mt.amp*.02;
+  arr[i*3+1]-=mt.vy*.016;
+  if(arr[i*3+1]<0){arr[i*3+1]=12;arr[i*3]=(Math.random()*2-1)*11.5;arr[i*3+2]=(Math.random()*2-1)*8.5;}
+ }
+ snowGeo.attributes.position.needsUpdate=true;
+ /* 烟 */
+ for(var e=0;e<smokeEmitters.length;e++){
+  var em=smokeEmitters[e],pa=em.geo.attributes.position.array,sa=em.geo.attributes.aSize.array,aa=em.geo.attributes.aAlpha.array;
+  for(var k=0;k<SMK_N;k++){
+   var md=em.meta[k];md.age+=.016;
+   if(md.age>md.life){md.age=0;md.ph=Math.random()*6.28;md.dx=(Math.random()-.5)*.25;md.dz=(Math.random()-.5)*.25;}
+   var age=md.age,life=md.life;
+   var x=em.base.x+md.dx+age*.16+Math.sin(age*1.4+md.ph)*.10;
+   var y=em.base.y+md.sp*age+age*age*.10;
+   var z=em.base.z+md.dz+age*.05;
+   pa[k*3]=x;pa[k*3+1]=y;pa[k*3+2]=z;
+   sa[k]=.16+age*.32;
+   aa[k]=Math.min(1,age/.35)*Math.max(0,1-age/life)*.30;
+  }
+  em.geo.attributes.position.needsUpdate=true;
+  em.geo.attributes.aSize.needsUpdate=true;
+  em.geo.attributes.aAlpha.needsUpdate=true;
+ }
+}
+
+function animate(){
+ requestAnimationFrame(animate);
+ var dt=Math.min(.05,clock.getDelta());simT+=dt;
+ if(!dragging){azT+=velAz;polT+=velPol;velAz*=.94;velPol*=.94;clamp();}
+ if(spin&&!dragging)azT+=.0028;
+ az+=(azT-az)*.09;pol+=(polT-pol)*.09;r+=(rT-r)*.09;ty+=(tyT-ty)*.09;
+ camera.position.set(tx+Math.sin(az)*Math.sin(pol)*r,ty+Math.cos(pol)*r,tz+Math.cos(az)*Math.sin(pol)*r);
+ camera.lookAt(tx,ty,tz);
+ updateTrain(simT);
+ for(var m=0;m<millHubs.length;m++)millHubs[m].rotation.z=-simT*.85;
+ /* 飘雪(真实 dt) */
+ var arr=snowGeo.attributes.position.array;
+ for(var i=0;i<SNOW_N;i++){
+  var mt=snowMeta[i];
+  arr[i*3]+=Math.sin(simT*mt.sw+mt.ph)*mt.amp*dt;
+  arr[i*3+1]-=mt.vy*dt;
+  arr[i*3]+=.12*dt;
+  if(arr[i*3+1]<0){arr[i*3+1]=12;arr[i*3]=(Math.random()*2-1)*11.5;arr[i*3+2]=(Math.random()*2-1)*8.5;}
+  if(arr[i*3]>11.5)arr[i*3]=-11.5;
+ }
+ snowGeo.attributes.position.needsUpdate=true;
+ /* 烟雾(真实 dt) */
+ for(var e=0;e<smokeEmitters.length;e++){
+  var em=smokeEmitters[e],pa=em.geo.attributes.position.array,sa=em.geo.attributes.aSize.array,aa=em.geo.attributes.aAlpha.array;
+  for(var k=0;k<SMK_N;k++){
+   var md=em.meta[k];md.age+=dt;
+   if(md.age>md.life){md.age=0;md.ph=Math.random()*6.28;md.dx=(Math.random()-.5)*.25;md.dz=(Math.random()-.5)*.25;}
+   var age=md.age,life=md.life;
+   pa[k*3]=em.base.x+md.dx+age*.16+Math.sin(age*1.4+md.ph)*.10;
+   pa[k*3+1]=em.base.y+md.sp*age+age*age*.10;
+   pa[k*3+2]=em.base.z+md.dz+age*.05;
+   sa[k]=.16+age*.32;
+   aa[k]=Math.min(1,age/.35)*Math.max(0,1-age/life)*.30;
+  }
+  em.geo.attributes.position.needsUpdate=true;
+  em.geo.attributes.aSize.needsUpdate=true;
+  em.geo.attributes.aAlpha.needsUpdate=true;
+ }
+ RE.render();
+}
+animate();
+</script>
+</body></html>
