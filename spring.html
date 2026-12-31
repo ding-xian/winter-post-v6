@@ -313,7 +313,8 @@ var crkRedM=MAT.red,crkGoldM=MAT.gold;
   var rope=new THREE.Mesh(crkRopeGeo,crkGoldM);rope.scale.y=.14;rope.position.y=.07;g.add(rope);
   var units=[];
   for(var i=0;i<n;i++){
-   var y=-.06-i*.115;
+   /* units[0]=底端节: 引线从下往上烧, 炸序自底向上 */
+   var y=-.06-(n-1-i)*.115;
    var seg=new THREE.Mesh(crkSegGeo,crkRedM);seg.position.y=y;seg.castShadow=false;g.add(seg);units.push(seg);
    if(i<n-1){var rg=new THREE.Mesh(crkRingGeo,crkGoldM);rg.position.y=y-.052;rg.castShadow=false;g.add(rg);}
   }
@@ -353,16 +354,35 @@ function spawnCrk(wx,wy,wz){
 }
 function sndCrack(pan){
  if(!AC||!soundOn)return;
- var dur=.05+RND()*.05,n=(AC.sampleRate*dur)|0;
- if(n<32)return;
- var buf=AC.createBuffer(1,n,AC.sampleRate),d=buf.getChannelData(0);
- for(var i=0;i<n;i++)d[i]=(RND()*2-1)*Math.pow(1-i/n,1.9);
- var src=AC.createBufferSource();src.buffer=buf;src.playbackRate.value=.85+RND()*.5;
- var hp=AC.createBiquadFilter();hp.type='highpass';hp.frequency.value=1500+RND()*1500;
- var g=AC.createGain();g.gain.value=.06+RND()*.08;
+ /* 真实红挂鞭炮特征(实测资料): 能量集中 500Hz~7500Hz;
+    电子鞭炮还原方案 = 低频 80~95Hz"砰"(炸裂) + 高频 4~8kHz 带通"啪"(清脆尖刺) */
+ var t0=AC.currentTime+RND()*.012, pn=Math.max(-.8,Math.min(.8,pan));
+ var g=.13+RND()*.1;
+ _crackBurst(t0,pn,g);
+ if(RND()<.38)_crackBurst(t0+.05+RND()*.08,pn*.7,g*.55+RND()*.2);
+}
+function _crackBurst(t0,pn,g1){
+ /* 脆响"啪": 极短白噪脉冲(6~14ms), 带通 3.8~7kHz, 快衰减 */
+ var dur=.006+RND()*.008,n=(AC.sampleRate*dur)|0;
+ var buf=AC.createBuffer(1,Math.max(64,n),AC.sampleRate),d=buf.getChannelData(0);
+ for(var i=0;i<n;i++)d[i]=(RND()*2-1)*Math.pow(1-i/n,1.4);
+ var src=AC.createBufferSource();src.buffer=buf;src.playbackRate.value=.9+RND()*.35;
+ var bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.value=3800+RND()*3200;bp.Q.value=.7;
+ var g=AC.createGain();g.gain.value=g1;
  var node=g;
- if(AC.createStereoPanner){var p=AC.createStereoPanner();p.pan.value=Math.max(-.8,Math.min(.8,pan));g.connect(p);node=p}
- src.connect(hp);hp.connect(g);node.connect(masterGain);src.start();
+ if(AC.createStereoPanner){var p=AC.createStereoPanner();p.pan.value=pn;g.connect(p);node=p}
+ src.connect(bp);bp.connect(g);node.connect(masterGain);src.start(t0);
+ /* 低频"砰": 95~120Hz 正弦下滑到 55Hz, 90ms 衰减(炸裂感) */
+ var o=AC.createOscillator();o.type='sine';
+ o.frequency.setValueAtTime(95+RND()*25,t0);
+ o.frequency.exponentialRampToValueAtTime(55,t0+.09);
+ var og=AC.createGain();
+ og.gain.setValueAtTime(g1*.85,t0);
+ og.gain.exponentialRampToValueAtTime(.001,t0+.085+RND()*.04);
+ o.connect(og);
+ var node2=og;
+ if(AC.createStereoPanner){var p2=AC.createStereoPanner();p2.pan.value=pn;og.connect(p2);node2=p2}
+ node2.connect(masterGain);o.start(t0);o.stop(t0+.14);
 }
 function updateCrackers(dt,t){
  for(var i=0;i<crkStrands.length;i++){var S2=crkStrands[i];
@@ -373,7 +393,7 @@ function updateCrackers(dt,t){
    S2.next-=dt;
    if(S2.next<=0&&S2.idx<S2.units.length){
     var u=S2.units[S2.idx];u.visible=false;
-    var wp=S2.anchor.localToWorld(_crkV.set(0,-.06-S2.idx*.115,0));
+    var wp=S2.anchor.localToWorld(_crkV.set(0,-.06-(S2.units.length-1-S2.idx)*.115,0));
     spawnCrk(wp.x,wp.y,wp.z);sndCrack(wp.x/14);
     S2.idx++;S2.next=.05+RND()*.035;
     if(S2.idx>=S2.units.length){S2.state=2;S2.t=1.3+RND()*1.8}
