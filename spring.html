@@ -71,10 +71,11 @@ html,body{height:100%;overflow:hidden;background:#060b1c;font-family:"PingFang S
 <div id="err"></div>
 <script>
 /* 模块未就绪时点拆信: 给等待反馈(而不是没反应) */
-window.__wpReady=false;
+window.__wpReady=false;window.__wpPending=false;
 document.addEventListener("click",function(e){
  var t=e.target&&e.target.closest?e.target.closest("#wax,#envBox"):null;
- if(t&&!window.__wpReady){var h=document.querySelector(".envHint");if(h&&h.textContent.indexOf("赶来")<0)h.textContent="小镇正在赶来…（首次加载需几秒）";}
+ if(t&&!window.__wpReady){window.__wpPending=true;
+  var h=document.querySelector(".envHint");if(h&&h.textContent.indexOf("赶来")<0)h.textContent="小镇正在赶来…（首次加载需几秒）";}
 },true);
 </script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
@@ -736,5 +737,7 @@ function animate(){
 }
 animate();
 window.__wpReady=true;
+/* 模块就绪后, 若用户在加载期间已点过拆信, 自动进入 */
+if(window.__wpPending){try{document.getElementById("envBox").click()}catch(e){}}
 </script>
 </body></html>
